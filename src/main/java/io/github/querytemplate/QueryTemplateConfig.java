@@ -127,7 +127,19 @@ public interface QueryTemplateConfig<Q, F> {
      * <p>This token can only apear before participation expressions, like {@code [if][property1, property2]} or {@code [if][$eval$ prpValues.property1 > 10]}.<br>
      * In real, this has no practical effect, it is only used to make the query template more readable, so it is optional and can be omitted, like {@code [property1, property2]} or {@code [$eval$ prpValues.property1 > 10]}.
      */
-    String IF_TOKEN = "\\[if\\]";        
+    String IF_TOKEN = "\\[if\\]";
+    /**
+     * Token for the reserved word "else". Value: <code>"\\[else\\]"</code>.<br>
+     * 
+     * <p>
+     * This token can only apear after criterion, parenthesis or block, where parenthesis/block preceded by participation expressions can be used to group criteria, and before another criterion, parenthesis or block, where parenthesis/block preceded by participation expressions,
+     * like {@code [particExpIf][criterionIf][else][criterionElse]}, {@code [particExpIf][criterionIf][else][(]...[)]}, {@code [property1][(]...[)][else][criterion_else]} or {@code [property1][(]...[)][else][(]...[)]}.<br>
+     * if token is not necessary, but can be used to better readability of the query template, 
+     * like {@code [if][particExpIf][criterionIf][else][criterionElse]}, {@code [if][particExpIf][criterionIf][else][(]...[)]}, {@code [if][property1][(]...[)][else][criterion_else]} or {@code [if][property1][(]...[)][else][(]...[)]}.<br>
+     * 
+     * <p>It is extrictly necessary that the exists a participation expression before the {@code [else]} token, otherwise an exception will be thrown when the query is built.<br>
+     */
+    String ELSE_TOKEN = "\\[else\\]";  
     /** Repeats the sentence once for each element in the array. */
     String REPEAT_TOKEN = "\\[repeat\\]";
     /** Default token for the criterion. */
@@ -607,6 +619,15 @@ public interface QueryTemplateConfig<Q, F> {
     QueryTemplateConfig<Q, F> ifToken(String ifToken);
     
     /**
+     * Sets the {@code else} token pattern. See {@link #ELSE_TOKEN} for the default
+     * value.
+     * 
+     * @param elseToken the reserved word for `else` parameter markers.
+     * @return This instance for method chaining.
+     */
+    QueryTemplateConfig<Q, F> elseToken(String elseToken);
+    
+    /**
      * Sets the reserved word for `eval` participation expression markers. See
      * {@link #RESERVED_EVAL_PROPERTY} for the default value.
      * 
@@ -898,6 +919,14 @@ public interface QueryTemplateConfig<Q, F> {
      * @return the {@code if} token pattern.
      */
     Pattern getIfToken();
+    
+    /**
+     * Gets the {@code else} token pattern. See {@link #ELSE_TOKEN} for the default
+     * value.
+     * 
+     * @return the {@code else} token pattern.
+     */
+    Pattern getElseToken();
     
     /**
      * Gets the reserved word for <code>eval</code> participation expression markers. See

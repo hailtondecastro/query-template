@@ -44,7 +44,10 @@ public class ParticipantCheckers {
     /**
      * Used when the evaluation is only meant to decide whether to include a piece
      * of Query, but there is no parameter value to be assigned.
+     * 
+     * @deprecated See {@link FragmentInclusion}
      */
+    @Deprecated    
     public static final BiFunction<Object, String, Boolean> FRAGMENT_INCLUSION =
         (filter, filterPrp) -> {
             try {

@@ -121,7 +121,7 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
         this.splitterIntoPartsPattern = "(?s)" + this.config.getFiltersToken() + "|" + this.config.getWhereToken() + "|" + this.config.getAndToken() + "|" + this.config.getOrToken()
                 + "|" + this.config.getNoOperatorToken() + "|" + this.config.getPrintOnlyToken() + "|" + this.config.getRepeatToken() + "|" + this.config.getOpenParenthesisToken() + "|"
                 + this.config.getOpenBlockToken() + "|" + this.config.getCloseParenthesisToken() + "|" + this.config.getCloseBlockToken() + "|" + this.config.getExtraToken() + "|"
-                + this.config.getIfToken() + "|" + this.config.getParticipationExpressionToken() + "|" + this.config.getCriterionToken();
+                + this.config.getIfToken() + "|" + this.config.getElseToken() + "|" + this.config.getParticipationExpressionToken() + "|" + this.config.getCriterionToken();
         Pattern pt = Pattern.compile(this.splitterIntoPartsPattern);
 
         Map<String, String> escapeMap = new LinkedHashMap<>();
@@ -841,6 +841,8 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
         // Whether any expression was already participating in the query.
         boolean anyParticipation = false;
         boolean printOnly = false;
+        OutputParam<Boolean> previousIfResultOutput = new OutputParam<Boolean>(null);
+        OutputParam<String> previousIfExpressionOutput = new OutputParam<String>(null);
         // Connector.
         String connector = " "+this.config.getTargetReservedWordWhere()+" ";
 
@@ -856,9 +858,11 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                 if (type == QueryTemplateTokenPojo.TokenType.FILTERS) {
                     anyParticipation = false;
                     printOnly = false;
+                    previousIfResultOutput.setValue(null);
+                    previousIfExpressionOutput.setValue(null);
                     connector = " "+this.config.getTargetReservedWordAnd()+" ";
                     if (LOG.isTraceEnabled()) {
-                        LOG.trace("buildQueryState: Resetting anyParticipation and printOnly to false and connector to AND (Dafault) for FILTERS token.");
+                        LOG.trace("buildQueryState: Resetting anyParticipation to false, printOnly to false, previousIfResultOutput and ifExpressionOutput to null, and connector to AND for FILTERS token.");
                     }
                 } else if (type == QueryTemplateTokenPojo.TokenType.WHERE) {
                     connector = " "+this.config.getTargetReservedWordWhere()+" ";
@@ -1033,12 +1037,34 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                 } else if (type == QueryTemplateTokenPojo.TokenType.QUERY_HELPER) {
                     queryTextMod.append(" ")
                             .append(this.buildQueryHelper(filter, this.queryTextTokens.get(i))).append(" ");
-                } else if (type == QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION) {
+                } else if (type == QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION
+                        || type == QueryTemplateTokenPojo.TokenType.ELSE) {
                     OutputParam<Integer> indexOutput =  new OutputParam<Integer>(i);
                     OutputParam<Boolean> participatesOutput = new OutputParam<Boolean>(false);
                     OutputParam<Boolean> printOnlyOutput = new OutputParam<Boolean>(false);
-                    queryTextMod.append(this.buildParticipationExpressionCriterion(indexOutput, connector, participatesOutput,
-                        printOnlyOutput, anyParticipation, filter, state));
+                    if (type == QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION) {
+                        //Here we can not reset the ifExpressionOutput and previousIfResultOutput, because we need to keep the last IF expression and result for the [else][if].
+                        //previousIfExpressionOutput.setValue(null);
+                        //previousIfResultOutput.setValue(null);                        
+                    } else if (type == QueryTemplateTokenPojo.TokenType.ELSE) {
+                        if (previousIfExpressionOutput.getValue() == null) {
+                            throw new QueryTemplateException(this.tokenExceptionMessage(i, this.queryTextTokens,
+                                    "UNEXPECTED TOKEN (ELSE WITHOUT IF/PARTICIPATION_EXPRESSION)"));
+                        }
+                    }
+                    queryTextMod.append(
+                            this.buildParticipationExpressionCriterion(
+                                    indexOutput, 
+                                    connector, 
+                                    participatesOutput,
+                                    printOnlyOutput,
+                                    previousIfExpressionOutput,
+                                    previousIfResultOutput,
+                                    anyParticipation, 
+                                    filter, 
+                                    state
+                            )
+                    );
                     i = indexOutput.getValue();
                     anyParticipation = anyParticipation || participatesOutput.getValue();
                     if (anyParticipation) {
@@ -1207,11 +1233,11 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
      *
      * @return the repeated criterion.
      */
-    private String repeatArrayParamCriterion(String filterPrpsStr, F filter, List<PropertyMapper<Q, F, ?>> criterionMappers,
+    private String repeatArrayParamCriterion(String participExpStr, F filter, List<PropertyMapper<Q, F, ?>> criterionMappers,
             String repeatConnector, String criterion, QueryTemplateState<Q, F> state) {
         if (LOG.isDebugEnabled()) {
             LOG.debug("repeatArrayParamCriterion: Processing criterion for repeatable parameters. Criterion: "
-                    + criterion + ". Repeat connector: '" + repeatConnector + "'. Filter properties: " + filterPrpsStr);
+                    + criterion + ". Repeat connector: '" + repeatConnector + "'. `participation expression`: " + participExpStr);
         }
         
         StringBuilder repeatedCriterion = new StringBuilder();
@@ -1263,7 +1289,7 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
 
         if (firstRepeaterValue == null) {
             throw new QueryTemplateException(
-                    "Some property repitable expected. Properties: '" + filterPrpsStr + "'. Criterion: '" + criterion + "'");
+                    "Some property repitable expected. `Participation expression`: '" + participExpStr + "'. Criterion: '" + criterion + "'");
         }
 
         String tempConnector = "  ";
@@ -1309,6 +1335,10 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
             if (LOG.isDebugEnabled()) {
                 LOG.debug("createEvalRunnerIfNecessary: EvalRunner is null. Creating a new EvalRunner using the provided creator function. state.getEvalRunner(): " + state.getEvalRunner());
             }
+            if (this.config.getEvalRunnerCreator() == null) {
+                throw new QueryTemplateException(
+                        "EvalRunner creator function is not provided in the configuration. Cannot create EvalRunner.");
+            }
             EvalRunner evalRunner = this.config.getEvalRunnerCreator().apply(state);
             Map<String, Object> prpParticipations = new LinkedHashMap<>();
             Map<String, Object> prpValues = new LinkedHashMap<>();
@@ -1348,58 +1378,85 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
      * Assembles a part of the query that depends on the parameter(s) currently
      * being processed. Returns the part along with the connector.
      */
-    private String buildParticipationExpressionCriterion(OutputParam<Integer> indexOutput, String currentConnector,
+    private String buildParticipationExpressionCriterion(
+            OutputParam<Integer> indexOutput, 
+            String currentConnector,
             OutputParam<Boolean> participatesOutput, 
             OutputParam<Boolean> printOnlyOutput,
+            OutputParam<String> previousIfExpressionOutput,
+            OutputParam<Boolean> previousIfResultOutput, 
             boolean anyParticipationBefore, F filter, 
             QueryTemplateStateInternal<Q, F> state) {
         if (LOG.isDebugEnabled()) {
-            LOG.debug("buildPropertyCriterion: Starting to build parameter criterion. Current indexOutput: " + indexOutput.getValue());
+            LOG.debug("buildParticipationExpressionCriterion: Starting to build parameter criterion. Current indexOutput: " + indexOutput.getValue());
         }
         StringBuilder queryTextMod = new StringBuilder();
         printOnlyOutput.setValue(false);
         boolean repeatTokenActive = false;
+        boolean elseTokenFound = false;
+        boolean particExpTokenFound = false;
         String repeatConnector = "  ";
         participatesOutput.setValue(false);
         String[] filterPrps = new String[] {};
-        String evalPrps = null;
-        String filterPrpsStr = "";
+        String evalExp = null;
+        String particExpStr = "";
 
         boolean firstIteration = true;
         while (true) {
             if (!firstIteration) {
                 queryTextMod.append(this.queryTextParts[indexOutput.getValue()]);
                 if (LOG.isTraceEnabled()) {
-                    LOG.trace("buildPropertyCriterion: Appended queryTextParts[" + indexOutput.getValue() + "] to queryTextMod.");
+                    LOG.trace("buildParticipationExpressionCriterion: Appended queryTextParts[" + indexOutput.getValue() + "] to queryTextMod.");
                 }
             }
 
             if (indexOutput.getValue() < this.queryTextTokens.size() && this.queryTextTokens.get(indexOutput.getValue()) != null) {
                 QueryTemplateTokenPojo.TokenType type = this.queryTextTokens.get(indexOutput.getValue()).getType();
-                if (type == QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION) {
+                if (type == QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION
+                        || type == QueryTemplateTokenPojo.TokenType.ELSE) {
                     printOnlyOutput.setValue(false);
                     String tokenValue = this.queryTextTokens.get(indexOutput.getValue()).getValue();
                     if (LOG.isTraceEnabled()) {
-                        LOG.trace("buildPropertyCriterion: Processing PARTICIPATION_EXPRESSION token with value '" + tokenValue + "' at index " + indexOutput.getValue());
+                        LOG.trace("buildParticipationExpressionCriterion: Processing PARTICIPATION_EXPRESSION token with value '" + tokenValue + "' at index " + indexOutput.getValue());
                     }
-                    Pattern rxReservedEvalReplacer = Pattern.compile(this.config.getReservedEvalProperty());
-                    Pattern rxReservedEvalMatcher = Pattern.compile("(?s)\\s*" + this.config.getReservedEvalProperty() + ".*");
-                    if (rxReservedEvalMatcher.matcher(tokenValue).matches()) {
-                        evalPrps = rxReservedEvalReplacer.matcher(tokenValue).replaceAll("").trim();
-                        if (LOG.isTraceEnabled()) {
-                            LOG.trace("buildPropertyCriterion: PARTICIPATION_EXPRESSION token value '" + tokenValue
-                                    + "' matches the reserved eval expression pattern. Extracting eval expression.");
+                    if (type == QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION) {
+                        particExpStr = this.queryTextTokens.get(indexOutput.getValue()).getValue();
+                        if (particExpTokenFound) {
+                            throw new QueryTemplateException(this.tokenExceptionMessage(indexOutput.getValue(),
+                                    this.queryTextTokens, "UNEXPECTED TOKEN (PARTICIPATION_EXPRESSION AFTER PARTICIPATION_EXPRESSION)"));
                         }
-                        
-                    } else {
-                        evalPrps = null;
-                        repeatTokenActive = false;
-                        filterPrpsStr = this.queryTextTokens.get(indexOutput.getValue()).getValue();
-                        filterPrps = filterPrpsStr.split(",", -1);
+                        particExpTokenFound = true;
+                        Pattern rxReservedEvalReplacer = Pattern.compile(this.config.getReservedEvalProperty());
+                        Pattern rxReservedEvalMatcher = Pattern.compile("(?s)\\s*" + this.config.getReservedEvalProperty() + ".*");
+                        if (rxReservedEvalMatcher.matcher(tokenValue).matches()) {
+                            evalExp = rxReservedEvalReplacer.matcher(tokenValue).replaceAll("").trim();
+                            if (LOG.isTraceEnabled()) {
+                                LOG.trace("buildParticipationExpressionCriterion: PARTICIPATION_EXPRESSION token value '" + tokenValue
+                                        + "' matches the reserved eval expression pattern. Extracting eval expression.");
+                            }
+                            
+                        } else {
+                            evalExp = null;
+                            repeatTokenActive = false;
+                            filterPrps = particExpStr.split(",", -1);
+                            if (LOG.isTraceEnabled()) {
+                                LOG.trace("buildParticipationExpressionCriterion: PARTICIPATION_EXPRESSION token value '" + tokenValue
+                                        + "' does NOT match the reserved eval expression pattern. Extracted filter properties: "
+                                        + Arrays.toString(filterPrps));
+                            }
+                        }
+                    } else if (type == QueryTemplateTokenPojo.TokenType.ELSE) {
+                        if (particExpTokenFound) {
+                            throw new QueryTemplateException(this.tokenExceptionMessage(indexOutput.getValue(),
+                                    this.queryTextTokens, "UNEXPECTED TOKEN (ELSE AFTER PARTICIPATION_EXPRESSION)"));
+                        }
+                        if (previousIfExpressionOutput.getValue() == null) {
+                            throw new QueryTemplateException(this.tokenExceptionMessage(indexOutput.getValue(),
+                                    this.queryTextTokens, "UNEXPECTED TOKEN (ELSE WITHOUT IF/PARTICIPATION_EXPRESSION)"));
+                        }
+                        elseTokenFound = true;
                         if (LOG.isTraceEnabled()) {
-                            LOG.trace("buildPropertyCriterion: PARTICIPATION_EXPRESSION token value '" + tokenValue
-                                    + "' does NOT match the reserved eval expression pattern. Extracted filter properties: "
-                                    + Arrays.toString(filterPrps));
+                            LOG.trace("buildParticipationExpressionCriterion: ELSE token found. Setting elseTokenFound to true.");
                         }
                     }
                 } else if (type == QueryTemplateTokenPojo.TokenType.AND) {
@@ -1408,164 +1465,198 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                         currentConnector = " "+this.config.getTargetReservedWordAnd()+" ";
                         if (LOG.isTraceEnabled()) {
                             LOG.trace(
-                                    "buildPropertyCriterion: AND token found. Setting currentConnector to AND because there is some property/criterion participating before. `properties`: " + filterPrpsStr);
+                                    "buildParticipationExpressionCriterion: AND token found. Setting currentConnector to AND because there is some property/criterion participating before. `participation expression`: " + particExpStr);
                         }
                     } else {
                         if (LOG.isTraceEnabled()) {
                             LOG.trace(
-                                    "buildPropertyCriterion: AND token found. Not changing currentConnector because there is NO property/criterion participating before. `properties`: " + filterPrpsStr);
+                                    "buildParticipationExpressionCriterion: AND token found. Not changing currentConnector because there is NO property/criterion participating before. `participation expression`: " + particExpStr);
                         }
                     }
                 } else if (type == QueryTemplateTokenPojo.TokenType.PRINT_ONLY) {
                     printOnlyOutput.setValue(true);
                     if (LOG.isTraceEnabled()) {
-                        LOG.trace("buildPropertyCriterion: PRINT_ONLY token found. Setting printOnly to true.");
+                        LOG.trace("buildParticipationExpressionCriterion: PRINT_ONLY token found. Setting printOnly to true.");
                     }
-//                // IF TOKEN can not appear here
-//                } else if (type == QueryTemplateTokenPojo.TokenType.IF) {
-//                    if (i + 1 >= this.queryTextTokens.size() || this.queryTextTokens
-//                            .get(i + 1).getType() != QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION) {
-//                        throw new QueryTemplateException(
-//                                QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION + " Expected\n"
-//                                        + this.tokenExceptionMessage(Math.min(i, this.queryTextTokens.size() - 1),
-//                                                this.queryTextTokens, "UNEXPECTED TOKEN (AFTER)"));
-//                    }
-//                    if (LOG.isTraceEnabled()) {
-//                        LOG.trace(
-//                                "buildPropertyCriterion: IF token found. Forwarding to the next token to process PARTICIPATION_EXPRESSION.");
-//                    }
+                } else if (type == QueryTemplateTokenPojo.TokenType.IF) {
+                    // IF TOKEN can appear here after else ([else][if][partc_exp])
+                    if (indexOutput.getValue() + 1 >= this.queryTextTokens.size() || this.queryTextTokens
+                            .get(indexOutput.getValue() + 1).getType() != QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION) {
+                        throw new QueryTemplateException(
+                                QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION + " Expected\n"
+                                        + this.tokenExceptionMessage(Math.min(indexOutput.getValue(), this.queryTextTokens.size() - 1),
+                                                this.queryTextTokens, "UNEXPECTED TOKEN (AFTER)"));
+                    }
+                    if (LOG.isTraceEnabled()) {
+                        LOG.trace(
+                                "buildParticipationExpressionCriterion: IF token found. Forwarding to the next token to process PARTICIPATION_EXPRESSION.");
+                    }
                 } else if (type == QueryTemplateTokenPojo.TokenType.OR) {
                     repeatConnector = " "+this.config.getTargetReservedWordOr()+" ";
                     if (anyParticipationBefore) {
                         currentConnector = " "+this.config.getTargetReservedWordOr()+" ";
                         if (LOG.isTraceEnabled()) {
                             LOG.trace(
-                                    "buildPropertyCriterion: OR token found. Setting currentConnector to OR because there is some property/criterion participating before. `properties`: " + filterPrpsStr);
+                                    "buildParticipationExpressionCriterion: OR token found. Setting currentConnector to OR because there is some property/criterion participating before. `participation expression`: "+ particExpStr);
                         }
                     } else {
                         if (LOG.isTraceEnabled()) {
                             LOG.trace(
-                                    "buildPropertyCriterion: OR token found. Not changing currentConnector because there is NO property/criterion participating before. `properties`: " + filterPrpsStr);
+                                    "buildParticipationExpressionCriterion: OR token found. Not changing currentConnector because there is NO property/criterion participating before. `participation expression`: " + particExpStr);
                         }
                     }
                 } else if (type == QueryTemplateTokenPojo.TokenType.NO_OPERATOR) {
                     repeatConnector = "  ";
                     if (LOG.isTraceEnabled()) {
                         LOG.trace(
-                                "buildPropertyCriterion: NO_OPERATOR token found. Setting repeatConnector to empty (double space).");
+                                "buildParticipationExpressionCriterion: NO_OPERATOR token found. Setting repeatConnector to empty (double space).");
                     }
                     if (!currentConnector.contains(this.config.getTargetReservedWordWhere())) {
                         currentConnector = "  ";
                         if (LOG.isTraceEnabled()) {
                             LOG.trace(
-                                    "buildPropertyCriterion: NO_OPERATOR token found. Setting currentConnector to empty (double space) because it does not contain WHERE.");
+                                    "buildParticipationExpressionCriterion: NO_OPERATOR token found. Setting currentConnector to empty (double space) because it does not contain WHERE.");
                         }
                     } else {
                         if (LOG.isTraceEnabled()) {
-                            LOG.trace("buildPropertyCriterion: NO_OPERATOR token found. Not changing currentConnector because it already contains WHERE.");
+                            LOG.trace("buildParticipationExpressionCriterion: NO_OPERATOR token found. Not changing currentConnector because it already contains WHERE.");
                         }
                     }
                 } else if (type == QueryTemplateTokenPojo.TokenType.REPEAT) {
                     repeatTokenActive = true;
                     if (LOG.isTraceEnabled()) {
-                        LOG.trace("buildPropertyCriterion: REPEAT token found. Setting repeatTokenActive to true.");
+                        LOG.trace("buildParticipationExpressionCriterion: REPEAT token found. Setting repeatTokenActive to true.");
                     }
                 } else if (type == QueryTemplateTokenPojo.TokenType.CRITERION
                         || type == QueryTemplateTokenPojo.TokenType.QUERY_HELPER
                         || type == QueryTemplateTokenPojo.TokenType.OPEN_PARENTHESIS
                         || type == QueryTemplateTokenPojo.TokenType.OPEN_BLOCK) {
                     if (LOG.isTraceEnabled()) {
-                        LOG.trace("buildPropertyCriterion: CRITERION or QUERY_HELPER token found. Ending parameter criterion processing.");
+                        LOG.trace("buildParticipationExpressionCriterion: CRITERION or QUERY_HELPER token found. Ending parameter criterion processing.");
                     }
                     
                     List<PropertyMapper<Q, F, ?>> criterionMappers = new ArrayList<>();
                     boolean cumulativePrpsParticipates = false;
-                    if (evalPrps != null) {
-                        try {
-                            this.createEvalRunnerIfNecessary(state);
-                            Object evalResult = state.getEvalRunner().eval(state, evalPrps);
-                            if (evalResult == null) {
-                                cumulativePrpsParticipates = false;
-                            } else {
-                                cumulativePrpsParticipates = (boolean) evalResult;
-                            }
-                            if (LOG.isTraceEnabled()) {
-                                LOG.trace("buildPropertyCriterion: Evaluated expression '" + evalPrps + "' with result: " + cumulativePrpsParticipates);
-                            }
-                        } catch (Throwable e) {
-                            throw new QueryTemplateException("Error evaluating expression: '" + evalPrps + "'", e);
+                    boolean finalParticipationValue = true;
+                    if (particExpTokenFound) {
+                        if (LOG.isTraceEnabled()) {
+                            LOG.trace(
+                                    "buildParticipationExpressionCriterion: PARTICIPATION_EXPRESSION token was found. Processing participation expression.");
                         }
-                    } else {
-                        boolean anyInsteadOfAll = false;
-                        if (filterPrps.length == 0) {
-                            throw new QueryTemplateException("'" + QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION
-                                    + "' not defined. Before: '" + this.queryTextTokens.get(indexOutput.getValue()).getValue() + "'");
-                        }
-                        Pattern rxReservedAnyReplacer = Pattern.compile(this.config.getReservedAnyProperty());
-                        Pattern rxReservedAnyMatcher = Pattern.compile(" *" + this.config.getReservedAnyProperty() + ".*");
-                        if (rxReservedAnyMatcher.matcher(filterPrps[0]).matches()) {
-                            anyInsteadOfAll = true;
-                            filterPrps[0] = rxReservedAnyReplacer.matcher(filterPrps[0]).replaceAll("").trim();                            
-                            
-                            //criterionMappers can not be populated here because the property names are not known when eval is used. The property names will be known from parameters found into the criterion.
-                            if (LOG.isTraceEnabled()) {
-                                LOG.trace("buildPropertyCriterion: anyInsteadOfAll set to " + anyInsteadOfAll);
-                            }
-                        }
-                        cumulativePrpsParticipates = !anyInsteadOfAll;
-
-                        for (String filterPrp : filterPrps) {
-                            String filterPrpTrim = filterPrp.trim();
-                            boolean negateVerification = false;
-                            if (filterPrpTrim.startsWith("!")) {
-                                negateVerification = true;
-                                filterPrpTrim = filterPrpTrim.replace("!", "").trim();
+                        if (evalExp != null) {
+                            try {
+                                this.createEvalRunnerIfNecessary(state);
+                                Object evalResult = state.getEvalRunner().eval(state, evalExp);
+                                if (evalResult == null) {
+                                    cumulativePrpsParticipates = false;
+                                } else {
+                                    cumulativePrpsParticipates = (boolean) evalResult;
+                                }
                                 if (LOG.isTraceEnabled()) {
-                                    LOG.trace("buildPropertyCriterion: Negate verification for property '"
-                                            + filterPrpTrim + "'.");
+                                    LOG.trace("buildParticipationExpressionCriterion: Evaluated expression '" + evalExp + "' with result: " + cumulativePrpsParticipates);
+                                }
+                            } catch (Throwable e) {
+                                throw new QueryTemplateException("Error evaluating expression: '" + evalExp + "'", e);
+                            }
+                        } else {
+                            boolean anyInsteadOfAll = false;
+                            if (filterPrps.length == 0) {
+                                throw new QueryTemplateException("'" + QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION
+                                        + "' not defined. Before: '" + this.queryTextTokens.get(indexOutput.getValue()).getValue() + "'");
+                            }
+                            Pattern rxReservedAnyReplacer = Pattern.compile(this.config.getReservedAnyProperty());
+                            Pattern rxReservedAnyMatcher = Pattern.compile(" *" + this.config.getReservedAnyProperty() + ".*");
+                            if (rxReservedAnyMatcher.matcher(filterPrps[0]).matches()) {
+                                anyInsteadOfAll = true;
+                                filterPrps[0] = rxReservedAnyReplacer.matcher(filterPrps[0]).replaceAll("").trim();                            
+                                
+                                //criterionMappers can not be populated here because the property names are not known when eval is used. The property names will be known from parameters found into the criterion.
+                                if (LOG.isTraceEnabled()) {
+                                    LOG.trace("buildParticipationExpressionCriterion: anyInsteadOfAll set to " + anyInsteadOfAll);
                                 }
                             }
+                            cumulativePrpsParticipates = !anyInsteadOfAll;
                             
-                            // Whether the property is participating in the query.
-                            PropertyMapper<Q, F, ?> mapper = null;
-                            if (this.mappersByPropertyNameMap.containsKey(filterPrpTrim)) {
-                                mapper = this.mappersByPropertyNameMap.get(filterPrpTrim);
-                            }
-
-                            if (mapper != null) {
-                                criterionMappers.add(mapper);
-                                boolean itemPrpParticipates = this.mappersByPropertyNameMap.get(filterPrpTrim)
-                                        .getParticipatesInQuery().isParticipating(filter, filterPrpTrim);
-                                // Negating the verification because of the presence of !.
-                                if (negateVerification) {
-                                    itemPrpParticipates = !itemPrpParticipates;
+                            for (String filterPrp : filterPrps) {
+                                String filterPrpTrim = filterPrp.trim();
+                                boolean negateVerification = false;
+                                if (filterPrpTrim.startsWith("!")) {
+                                    negateVerification = true;
+                                    filterPrpTrim = filterPrpTrim.replace("!", "").trim();
+                                    if (LOG.isTraceEnabled()) {
+                                        LOG.trace("buildParticipationExpressionCriterion: Negate verification for property '"
+                                                + filterPrpTrim + "'.");
+                                    }
                                 }
                                 
-                                // Transforming the verification from conjunctive (AND's) to
-                                // disjunctive (OR's).
-                                if (anyInsteadOfAll) {
-                                    cumulativePrpsParticipates = cumulativePrpsParticipates || itemPrpParticipates;
+                                // Whether the property is participating in the query.
+                                PropertyMapper<Q, F, ?> mapper = null;
+                                if (this.mappersByPropertyNameMap.containsKey(filterPrpTrim)) {
+                                    mapper = this.mappersByPropertyNameMap.get(filterPrpTrim);
+                                }
+                                
+                                if (mapper != null) {
+                                    criterionMappers.add(mapper);
+                                    boolean itemPrpParticipates = this.mappersByPropertyNameMap.get(filterPrpTrim)
+                                            .getParticipatesInQuery().isParticipating(filter, filterPrpTrim);
+                                    // Negating the verification because of the presence of !.
+                                    if (negateVerification) {
+                                        itemPrpParticipates = !itemPrpParticipates;
+                                    }
+                                    
+                                    // Transforming the verification from conjunctive (AND's) to
+                                    // disjunctive (OR's).
+                                    if (anyInsteadOfAll) {
+                                        cumulativePrpsParticipates = cumulativePrpsParticipates || itemPrpParticipates;
+                                    } else {
+                                        cumulativePrpsParticipates = cumulativePrpsParticipates && itemPrpParticipates;
+                                    }
+                                    if (LOG.isTraceEnabled()) {
+                                        LOG.trace("buildParticipationExpressionCriterion: '" + filterPrp + "' returns " + itemPrpParticipates + ". Cumulative participation: "
+                                                + cumulativePrpsParticipates);
+                                    }
                                 } else {
-                                    cumulativePrpsParticipates = cumulativePrpsParticipates && itemPrpParticipates;
+                                    throw new QueryTemplateException("unmapped property listed: " + filterPrpTrim);
                                 }
-                                if (LOG.isTraceEnabled()) {
-                                    LOG.trace("buildPropertyCriterion: '" + filterPrp + "' returns " + itemPrpParticipates + ". Cumulative participation: "
-                                            + cumulativePrpsParticipates);
-                                }
-                            } else {
-                                throw new QueryTemplateException("unmapped property listed: " + filterPrpTrim);
+                                
                             }
-                            
                         }
                     }
 
-                    String criterionPrp = "";
-                    if (cumulativePrpsParticipates) {
+                    if (elseTokenFound) {
+                        finalParticipationValue = finalParticipationValue && !previousIfResultOutput.getValue();
                         if (LOG.isTraceEnabled()) {
-                            LOG.trace("buildPropertyCriterion: Cumulative participation is true. Processing criterion for filter properties: "
-                                    + filterPrpsStr + ". Current token value: "
-                                    + this.queryTextTokens.get(indexOutput.getValue()).getValue());
+                            LOG.trace(
+                                    "buildParticipationExpressionCriterion: ELSE token was found. Last previous participation expression was " + previousIfExpressionOutput.getValue() + ". "
+                                    + "Last previous IF result was " + previousIfResultOutput.getValue() + ". Setting finalParticipationValue to " + finalParticipationValue);
                         }
+                    }
+                    if (particExpTokenFound) {
+                        finalParticipationValue = finalParticipationValue && cumulativePrpsParticipates;
+                        if (LOG.isTraceEnabled()) {
+                            LOG.trace(
+                                    "buildParticipationExpressionCriterion: PARTICIPATION_EXPRESSION token was found. Cumulative participation is "
+                                            + cumulativePrpsParticipates + ". Setting finalParticipationValue to "
+                                            + finalParticipationValue);
+                        }
+                    }
+                    
+                    String criterionPrp = "";
+                    if (finalParticipationValue) {
+                        if (LOG.isTraceEnabled()) {
+                            LOG.trace(
+                                    "buildParticipationExpressionCriterion: finalParticipationValue is true for" 
+                                            +(elseTokenFound ? 
+                                                    " `else` of the previous if participation expression '" 
+                                                        + previousIfExpressionOutput.getValue() + "' with result " + previousIfResultOutput.getValue() + " "
+                                                    : "")
+                                            +(particExpTokenFound ? 
+                                                    " current participation expression '" 
+                                                        + particExpStr + "'" 
+                                                    : "") +
+                                            ". Processing criterion, parenthesis or query helper to append to queryTextMod."
+                            );
+                        }                        
                         if (type == QueryTemplateTokenPojo.TokenType.CRITERION) {
                             // #region criterionMappersByParameterUsage
                             Set<ParameterMapper<Q, F, ?>> criterionParametersUsedSet = new LinkedHashSet<>();
@@ -1586,14 +1677,14 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                                 }
                             }
                             // #endregion
-                            if (evalPrps != null) {
+                            if (evalExp != null) {
                                 criterionMappers.clear();
                                 for (ParameterMapper<Q, F, ?> parameterMapper : criterionParametersUsedSet) {
                                     criterionMappers.add(parameterMapper.getOwner());
                                 }
                             }
                             if (repeatTokenActive) {
-                                criterionPrp = this.repeatArrayParamCriterion(filterPrpsStr, filter, criterionMappers,
+                                criterionPrp = this.repeatArrayParamCriterion(particExpStr, filter, criterionMappers,
                                         repeatConnector, this.queryTextTokens.get(indexOutput.getValue()).getValue(), state);
                             } else {          
                                 for (ParameterMapper<Q, F, ?> parameterMapper : criterionParametersUsedSet) {
@@ -1633,7 +1724,7 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                             
                                // TODO: AQUI
                             if (LOG.isTraceEnabled()) {
-                                LOG.trace("buildPropertyCriterion: "+type+" token found. Including if current property/criterion participates in the query.");
+                                LOG.trace("buildParticipationExpressionCriterion: "+type+" token found. Including if current property/criterion participates in the query.");
                             }
                             OutputParam<Boolean> anyParticipationParenthesis = new OutputParam<Boolean>(false);
                             criterionPrp = this.buildParenthesisCriterion(indexOutput, printOnlyOutput.value, currentConnector,
@@ -1645,13 +1736,13 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                                 participatesOutput.setValue(true);
                                 if (LOG.isTraceEnabled()) {
                                     LOG.trace(
-                                            "buildPropertyCriterion: Parenthesis/Block criterion has inner participating property/criterion. Setting participatesOutput to true.");
+                                            "buildParticipationExpressionCriterion: Parenthesis/Block criterion has inner participating property/criterion. Setting participatesOutput to true.");
                                 }
                             } else {
                                 participatesOutput.setValue(false);
                                 if (LOG.isTraceEnabled()) {
                                     LOG.trace(
-                                            "buildPropertyCriterion: Parenthesis/Block criterion has NO inner participating property/criterion. Setting participatesOutput to false.");
+                                            "buildParticipationExpressionCriterion: Parenthesis/Block criterion has NO inner participating property/criterion. Setting participatesOutput to false.");
                                 }
                             }
                         } else {
@@ -1668,7 +1759,7 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                                 } else {
                                     if (LOG.isTraceEnabled()) {
                                         LOG.trace(
-                                                "buildPropertyCriterion: printOnly is true. Not appending currentConnector to queryTextMod. currentConnector: '" + currentConnector + "'");
+                                                "buildParticipationExpressionCriterion: printOnly is true. Not appending currentConnector to queryTextMod. currentConnector: '" + currentConnector + "'");
                                     }
                                 }
                             }
@@ -1679,8 +1770,16 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                     } else {
                         if (LOG.isTraceEnabled()) {
                             LOG.trace(
-                                    "buildPropertyCriterion: No participating properties found for filter properties: "
-                                            + filterPrpsStr + ". Not appending any criterion to queryTextMod.");
+                                    "buildParticipationExpressionCriterion: finalParticipationValue is false for" 
+                                            +(elseTokenFound ? 
+                                                    " `else` of the previous if participation expression '" 
+                                                        + previousIfExpressionOutput.getValue() + "' with result " + previousIfResultOutput.getValue() + " "
+                                                    : "")
+                                            +(particExpTokenFound ? 
+                                                    " current participation expression '" 
+                                                        + particExpStr + "'" 
+                                                    : "")
+                                    + ". Not appending any criterion to queryTextMod.");
                         }
                         if (type == QueryTemplateTokenPojo.TokenType.OPEN_PARENTHESIS
                                 || type == QueryTemplateTokenPojo.TokenType.OPEN_BLOCK) {
@@ -1691,13 +1790,33 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                                 filter, state);
                             if (LOG.isTraceEnabled()) {
                                     LOG.trace(
-                                            "buildPropertyCriterion: Dummy Parenthesis assembled just to move the indexOutput forward after closing parenthesis/block. "
+                                            "buildParticipationExpressionCriterion: Dummy Parenthesis assembled just to move the indexOutput forward after closing parenthesis/block. "
                                             + "Dummy criterion: '" + dummyParenthesisCriterion + "'. anyParticipationParenthesis: "
                                                     + anyParticipationParenthesis.getValue());
                             }
                         }
                     }
 
+                    if (!elseTokenFound) {
+                        previousIfExpressionOutput.setValue(particExpStr);
+                        previousIfResultOutput.setValue(finalParticipationValue);
+                        if (LOG.isTraceEnabled()) {
+                            LOG.trace("buildParticipationExpressionCriterion: Updating previousIfExpressionOutput to '"
+                                    + particExpStr + "' and previousIfResultOutput to " + finalParticipationValue
+                                    + " because PARTICIPATION_EXPRESSION was found and ELSE was not found.");
+                        }
+                    } else if (!previousIfResultOutput.getValue()) {
+                        if (particExpTokenFound) {
+                            previousIfResultOutput.setValue(finalParticipationValue);
+                            previousIfExpressionOutput.setValue(particExpStr);
+                            if (LOG.isTraceEnabled()) {
+                                LOG.trace("buildParticipationExpressionCriterion: Updating previousIfExpressionOutput to '"
+                                        + particExpStr + "' and previousIfResultOutput to " + finalParticipationValue
+                                        + " because PARTICIPATION_EXPRESSION was found and ELSE was found but the previous IF result was false.");
+                            }
+                        }
+                    }
+                    
                     break;
                 } else {
                     throw new QueryTemplateException(
@@ -1719,7 +1838,7 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
         }
 
         if (LOG.isDebugEnabled()) {
-            LOG.debug("buildPropertyCriterion: Finished building parameter criterion. participatesOutput: "
+            LOG.debug("buildParticipationExpressionCriterion: Finished building parameter criterion. participatesOutput: "
                     + participatesOutput.getValue()+ "\n. "
                     + "Final queryTextMod: "
                     + queryTextMod.toString());
@@ -1730,7 +1849,7 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
             Boolean originalParticipatesOutput = participatesOutput.getValue();
             participatesOutput.setValue(false);
             if (LOG.isTraceEnabled()) {
-                LOG.trace("buildPropertyCriterion: printOnly is true. "
+                LOG.trace("buildParticipationExpressionCriterion: printOnly is true. "
                         + "Setting participatesOutput to false. "
                         + "Original participatesOutput was: " + originalParticipatesOutput);
             }
@@ -1772,7 +1891,8 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
         //List<OutputParam<Boolean>> anyParticipationMultiplesFiltersTokenList = new ArrayList<>();
         //anyParticipationMultiplesFiltersTokenList.add(currentAnyPropertyParenthesisOutput);
         String innerParenthesisConnector = "  ";
-
+        OutputParam<Boolean> previousIfResultOutput = new OutputParam<Boolean>(null);
+        OutputParam<String> previousIfExpressionOutput = new OutputParam<String>(null);
         while (true) {
             // The increment must be here at the beginning, otherwise nested parentheses
             // break: closing the inner parenthesis closes all of its parents.
@@ -1786,11 +1906,13 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                 // # region Multiple Filters Token Handling
                 //TODO: CONTINUAR AQUI
                 if (type == QueryTemplateTokenPojo.TokenType.FILTERS) {
-                    //currentAnyPropertyParenthesisOutput = new OutputParam<Boolean>(false);
-                    //anyParticipationMultiplesFiltersTokenList.add(currentAnyPropertyParenthesisOutput);
+                    anyParticipationParenthesisOutput.setValue(false);
+                    printOnlyParenthesis = false;
+                    previousIfResultOutput.setValue(null);
+                    previousIfExpressionOutput.setValue(null);                    
                     innerParenthesisConnector = " "+this.config.getTargetReservedWordAnd()+" ";
                     if (LOG.isTraceEnabled()) {
-                        LOG.trace("buildParenthesisCriterion: Resetting anyParticipation to false and connector to AND (Dafault) for FILTERS token.");
+                        LOG.trace("buildParenthesisCriterion: Resetting anyParticipationParenthesisOutput, printOnlyParenthesis, previousIfResultOutput, ifExpressionOutput and innerParenthesisConnector because a FILTERS token was found.");
                     }
                 } else if (type == QueryTemplateTokenPojo.TokenType.WHERE) {
                     innerParenthesisConnector = " "+this.config.getTargetReservedWordWhere()+" ";
@@ -1880,11 +2002,31 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                         // because here we are setting only the default connector for the next connector 
                         // property/criterion after the parenthesis, which is AND.
                     }
-                } else if (type == QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION) {
+                } else if (type == QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION
+                        || type == QueryTemplateTokenPojo.TokenType.ELSE) {
                     OutputParam<Boolean> participatesOutput = new OutputParam<Boolean>(false);
                     OutputParam<Boolean> printOnlyOutput = new OutputParam<Boolean>(false);
-                    String propertyCriterion = this.buildParticipationExpressionCriterion(indexOutput, innerParenthesisConnector,
-                            participatesOutput, printOnlyOutput, anyParticipationParenthesisOutput.getValue(), filter, state);
+                    if (type == QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION) {
+                        //Here we can not reset the ifExpressionOutput and previousIfResultOutput, because we need to keep the last IF expression and result for the [else][if].
+                        //previousIfExpressionOutput.setValue(null);
+                        //previousIfResultOutput.setValue(null);                        
+                    } else if (type == QueryTemplateTokenPojo.TokenType.ELSE) {
+                        if (previousIfExpressionOutput.getValue() == null) {
+                            throw new QueryTemplateException(this.tokenExceptionMessage(indexOutput.getValue(), this.queryTextTokens,
+                                    "UNEXPECTED TOKEN (ELSE WITHOUT IF/PARTICIPATION_EXPRESSION)"));
+                        }
+                    }
+                    String propertyCriterion = 
+                            this.buildParticipationExpressionCriterion(
+                                    indexOutput, 
+                                    innerParenthesisConnector,
+                                    participatesOutput, 
+                                    printOnlyOutput, 
+                                    previousIfExpressionOutput,
+                                    previousIfResultOutput,
+                                    anyParticipationParenthesisOutput.getValue(), 
+                                    filter, 
+                                    state);
                     queryTextMod.append(propertyCriterion);
                     //anyPrintOnlyParenthesisOutput.setValue(anyPrintOnlyParenthesisOutput.getValue()
                     //        || printOnlyOutput.getValue());
@@ -2050,6 +2192,11 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                 tokens.add(new QueryTemplateTokenPojo(QueryTemplateTokenPojo.TokenType.IF, tokenStr, start));
                 if (LOG.isTraceEnabled()) {
                     LOG.trace("buildTokens: Token matches IF token pattern.");
+                }
+            } else if (this.config.getElseToken().matcher(tokenStr).find()) {
+                tokens.add(new QueryTemplateTokenPojo(QueryTemplateTokenPojo.TokenType.ELSE, tokenStr, start));
+                if (LOG.isTraceEnabled()) {
+                    LOG.trace("buildTokens: Token matches ELSE token pattern.");
                 }
             } else if (this.config.getRepeatToken().matcher(tokenStr).find()) {
                 tokens.add(new QueryTemplateTokenPojo(QueryTemplateTokenPojo.TokenType.REPEAT, tokenStr, start));

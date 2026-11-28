@@ -302,6 +302,12 @@ public class QueryTemplateConfigQueryHelper<Q, F> implements QueryTemplateConfig
     }
     
     @Override
+    public QueryTemplateConfig<Q, F> elseToken(String elseToken) {
+        this.parent.elseToken(elseToken);
+        return this;
+    }
+    
+    @Override
     public QueryTemplateConfig<Q, F> escapeCharacter(String escapeCharacter) {
         this.parent.escapeCharacter(escapeCharacter);
         return this;
@@ -449,6 +455,11 @@ public class QueryTemplateConfigQueryHelper<Q, F> implements QueryTemplateConfig
     @Override
     public Pattern getIfToken() {
         return this.parent.getIfToken();
+    }
+    
+    @Override
+    public Pattern getElseToken() {
+        return this.parent.getElseToken();
     }
     
     @Override

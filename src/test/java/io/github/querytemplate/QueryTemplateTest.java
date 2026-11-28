@@ -1073,6 +1073,103 @@ public class QueryTemplateTest {
         );
     }
     
+    public void ifElseCriterionBase(
+            Function<String, String> replacer,
+            Function<
+                QueryTemplateConfig<Query<Long>, EmpFilter>, 
+                QueryTemplateConfig<Query<Long>, EmpFilter>
+            > configChanger,
+            BiConsumer<Action, QueryTemplateState<Query<Long>, EmpFilter>> assertsQueryText
+        ) {
+        EmpFilter empFilter = new EmpFilter();
+        String query = 
+                "SELECT ID                                                               \n" +
+                "    from EMPLOYEESTB empl                                               \n" +
+                "  [filters]                                                             \n" +
+                "    [where]                                                             \n" +
+                "      [if][$eval$ true /*partic_exp_1*/][col_1 is not null]             \n" +
+                "      [else][if][$eval$ true /*partic_exp_2*/][col_2 is not null]       \n" +
+                "      [else][if][$eval$ true /*partic_exp_3*/][col_3 is not null]       \n" +
+                "      [if][$eval$ true /*partic_exp_4*/][(]                             \n" +
+                "        [$eval$ true /*partic_exp_4_a*/][col_4_a is not null]           \n" +
+                "        [$eval$ true /*partic_exp_4_b*/][col_4_b is not null]           \n" +
+                "        [if][$eval$ true /*partic_exp_4_c*/][col_4_c is not null]       \n" +
+                "        [else][col_4_d is not null]                                     \n" +
+                "        [if][$eval$ false /*partic_exp_4_e*/][col_4_e is not null]      \n" +
+                "        [else][col_4_f is not null]                                     \n" +
+                "        [if][$eval$ true /*partic_exp_4_g*/][(]                         \n" +
+                "            [$eval$ true /*partic_exp_4_g_1*/][col_4_g_1 is not null]   \n" +
+                "        [)]                                                             \n" +
+                "        [else][if][$eval$ true /*partic_exp_4_h*/][(]                   \n" +
+                "            [$eval$ true /*partic_exp_4_h_1*/][col_4_h_1 is not null]   \n" +
+                "        [)]                                                             \n" +
+                "        [if][$eval$ false /*partic_exp_4_i*/][(]                        \n" +
+                "            [$eval$ true /*partic_exp_4_i_1*/][col_4_i_1 is not null]   \n" +
+                "        [)]                                                             \n" +
+                "        [else][if][$eval$ true /*partic_exp_4_j*/][(]                   \n" +
+                "            [$eval$ true /*partic_exp_4_j_1*/][col_4_j_1 is not null]   \n" +
+                "        [)]                                                             \n" +
+                "        [if][$eval$ false /*partic_exp_4_k*/][(]                        \n" +
+                "            [$eval$ true /*partic_exp_4_k_1*/][col_4_k_1 is not null]   \n" +
+                "        [)]                                                             \n" +
+                "        [else][(]                                                       \n" +
+                "            [$eval$ true /*partic_exp_4_l_1*/][col_4_l_1 is not null]   \n" +
+                "        [)]                                                             \n" +
+                "      [)]                                                               \n" +
+                "      [else][if][$eval$ true /*partic_exp_5*/][col_5 is not null]       "
+                ;
+        query = replacer.apply(query);
+        
+        QueryTemplateConfig<Query<Long>, EmpFilter> config = QueryTemplateConfig.of(query,
+                new SimpleTypeToken<Query<Long>>() {
+                }.getRawType(), EmpFilter.class);
+        config
+            .evalRunnerCreator(this.nashornEvalRunnerCreatorCompiled)
+            .shrinkBlankLinesAfterBuild(true);
+        
+        config = configChanger.apply(config);
+        
+        QueryTemplate<Query<Long>, EmpFilter> qt = QueryTemplate.of(config);
+        QueryTemplateState<Query<Long>, EmpFilter> state = qt.buildQueryState(empFilter);
+        
+        Action assertsQueryTextOriginal = () -> {
+            assertThat(state.getQueryString(), matchesPattern(replacer.apply("(?s).*where\\s*col_1 is not null.*")));
+            assertThat(state.getQueryString(), not(matchesPattern(replacer.apply("(?s).*col_2 is not null.*"))));
+            assertThat(state.getQueryString(), not(matchesPattern(replacer.apply("(?s).*col_3 is not null.*"))));
+            assertThat(state.getQueryString(), matchesPattern(replacer.apply("(?s).*and\\s*\\(\\s*col_4_a is not null .*")));
+            assertThat(state.getQueryString(), matchesPattern(replacer.apply("(?s).*and\\s*col_4_b is not null.*")));
+            assertThat(state.getQueryString(), matchesPattern(replacer.apply("(?s).*and\\s*col_4_c is not null.*")));
+            assertThat(state.getQueryString(), not(matchesPattern(replacer.apply("(?s).*col_4_d is not null.*"))));
+            assertThat(state.getQueryString(), not(matchesPattern(replacer.apply("(?s).*col_4_e is not null.*"))));
+            assertThat(state.getQueryString(), matchesPattern(replacer.apply("(?s).*and\\s*col_4_f is not null.*")));
+            assertThat(state.getQueryString(), matchesPattern(replacer.apply("(?s).*and\\s*\\(\\s*col_4_g_1 is not null .*")));
+            assertThat(state.getQueryString(), not(matchesPattern(replacer.apply("(?s).*col_4_h_1 is not null.*"))));
+            assertThat(state.getQueryString(), not(matchesPattern(replacer.apply("(?s).*col_4_i_1 is not null.*"))));
+            assertThat(state.getQueryString(), matchesPattern(replacer.apply("(?s).*and\\s*\\(\\s*col_4_j_1 is not null .*")));
+            assertThat(state.getQueryString(), matchesPattern(replacer.apply("(?s).*and\\s*\\(\\s*col_4_l_1 is not null .*")));
+            assertThat(state.getQueryString(), not(matchesPattern(replacer.apply("(?s).*col_5 is not null.*"))));
+        };
+        if (assertsQueryText != null) {
+            assertsQueryText.accept(assertsQueryTextOriginal, state);
+        } else {
+            assertsQueryTextOriginal.execute();
+        }
+                
+        QueryMock<Long> queryMock = new QueryMock<>();
+        qt.setParamQuery(state, queryMock.getQuery());
+        
+        assertThat(queryMock.getParameterCalls(), empty());
+    }
+    
+    @Test
+    public void ifElseCriterion() {
+        this.ifElseCriterionBase(
+                Function.identity(),
+                Function.identity(),
+                null
+        );
+    }
+    
     @Test
     public void withVariableRejectsNullValue() {
         QueryTemplateConfig<Query<MyEntity>, MyFilter> config = QueryTemplateConfig.of(

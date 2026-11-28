@@ -21,6 +21,7 @@ class QueryTemplateTokenPojo {
         CLOSE_BLOCK,
         EXTRA,
         IF,
+        ELSE,
         PARTICIPATION_EXPRESSION,
         REPEAT,
         CRITERION,
