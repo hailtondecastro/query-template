@@ -889,9 +889,9 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                         if (LOG.isTraceEnabled()) {
                             LOG.trace("buildQueryState: Setting connector to OR for OR token.");
                         }
-                    }
-                    if (LOG.isTraceEnabled()) {
-                        LOG.trace("buildQueryState: Current connector: '" + connector + "'. Not setting it to OR because it already contains WHERE.");
+                    } else if (LOG.isTraceEnabled()) {
+                        LOG.trace("buildQueryState: Current connector: '" + connector
+                                + "'. Not setting it to OR because it already contains WHERE.");
                     }
                 } else if (type == QueryTemplateTokenPojo.TokenType.NO_OPERATOR) {
                     if (!connector.contains(this.config.getTargetReservedWordWhere())) {
@@ -899,8 +899,7 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                         if (LOG.isTraceEnabled()) {
                             LOG.trace("buildQueryState: Setting connector to empty for NO_OPERATOR token. doble space.");
                         }
-                    }
-                    if (LOG.isTraceEnabled()) {
+                    } else if (LOG.isTraceEnabled()) {
                         LOG.trace("buildQueryState: Current connector: '" + connector
                                 + "'. Not setting it to empty (doble space) for NO_OPERATOR token (  ) because it already contains WHERE.");
                     }
@@ -1412,6 +1411,10 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
 
             if (indexOutput.getValue() < this.queryTextTokens.size() && this.queryTextTokens.get(indexOutput.getValue()) != null) {
                 QueryTemplateTokenPojo.TokenType type = this.queryTextTokens.get(indexOutput.getValue()).getType();
+                if (LOG.isTraceEnabled()) {
+                    LOG.trace("buildParticipationExpressionCriterion: Processing token " + indexOutput.getValue() + " of type " + type + " with value '"
+                            + this.queryTextTokens.get(indexOutput.getValue()).getValue() + "'");
+                }
                 if (type == QueryTemplateTokenPojo.TokenType.PARTICIPATION_EXPRESSION
                         || type == QueryTemplateTokenPojo.TokenType.ELSE) {
                     printOnlyOutput.setValue(false);
@@ -1865,19 +1868,22 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
     private String buildParenthesisCriterion(OutputParam<Integer> indexOutput, boolean printOnly, String currentConnector,
             OutputParam<Boolean> anyParticipationParenthesisOutput,
             F filter,
-            QueryTemplateStateInternal<Q, F> state) {        
+            QueryTemplateStateInternal<Q, F> state) {
+        
+        int openParentesisTokenIndex = indexOutput.getValue();
+        
         if (LOG.isDebugEnabled()) {
-            LOG.debug("buildParenthesisCriterion: Starting to build parenthesis criterion. Current indexOutput: " + indexOutput.getValue());
+            LOG.debug("buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : Starting to build parenthesis criterion. Current indexOutput: " + indexOutput.getValue());
         }
         
         QueryTemplateTokenPojo.TokenType firstType = this.queryTextTokens.get(indexOutput.getValue()).getType();
         if (firstType == QueryTemplateTokenPojo.TokenType.OPEN_PARENTHESIS) {
             if (LOG.isTraceEnabled()) {
-                LOG.trace("buildParenthesisCriterion: OPEN_PARENTHESIS token found. Processing inner parenthesis.");
+                LOG.trace("buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : OPEN_PARENTHESIS token found. Processing inner parenthesis.");
             }
         } else if (firstType == QueryTemplateTokenPojo.TokenType.OPEN_BLOCK) {
             if (LOG.isTraceEnabled()) {
-                LOG.trace("buildParenthesisCriterion: OPEN_BLOCK token found. Processing inner block.");
+                LOG.trace("buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : OPEN_BLOCK token found. Processing inner block.");
             }
         } else {
             throw new QueryTemplateException(this.tokenExceptionMessage(indexOutput.getValue(), this.queryTextTokens,
@@ -1903,6 +1909,10 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
 
             if (indexOutput.getValue() < this.queryTextTokens.size() && this.queryTextTokens.get(indexOutput.getValue()) != null) {
                 QueryTemplateTokenPojo.TokenType type = this.queryTextTokens.get(indexOutput.getValue()).getType();
+                if (LOG.isTraceEnabled()) {
+                    LOG.trace("buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : Processing token " + indexOutput.getValue() + " of type " + type + " with value '"
+                            + this.queryTextTokens.get(indexOutput.getValue()).getValue() + "'");
+                }
                 // # region Multiple Filters Token Handling
                 //TODO: CONTINUAR AQUI
                 if (type == QueryTemplateTokenPojo.TokenType.FILTERS) {
@@ -1912,12 +1922,12 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                     previousIfExpressionOutput.setValue(null);                    
                     innerParenthesisConnector = " "+this.config.getTargetReservedWordAnd()+" ";
                     if (LOG.isTraceEnabled()) {
-                        LOG.trace("buildParenthesisCriterion: Resetting anyParticipationParenthesisOutput, printOnlyParenthesis, previousIfResultOutput, ifExpressionOutput and innerParenthesisConnector because a FILTERS token was found.");
+                        LOG.trace("buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : Resetting anyParticipationParenthesisOutput, printOnlyParenthesis, previousIfResultOutput, ifExpressionOutput and innerParenthesisConnector because a FILTERS token was found.");
                     }
                 } else if (type == QueryTemplateTokenPojo.TokenType.WHERE) {
                     innerParenthesisConnector = " "+this.config.getTargetReservedWordWhere()+" ";
                     if (LOG.isTraceEnabled()) {
-                        LOG.trace("buildParenthesisCriterion: Setting connector to WHERE for WHERE token.");
+                        LOG.trace("buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : Setting connector to WHERE for WHERE token.");
                     }
                 // #endregion
                 } else if (type == QueryTemplateTokenPojo.TokenType.AND) {
@@ -1925,12 +1935,12 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                         innerParenthesisConnector = " "+this.config.getTargetReservedWordAnd()+" ";
                         if (LOG.isTraceEnabled()) {
                             LOG.trace(
-                                    "buildParenthesisCriterion: AND token found. Setting innerParenthesisConnector to AND because there is some property/criterion participating in the parenthesis.");
+                                    "buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : AND token found. Setting innerParenthesisConnector to AND because there is some property/criterion participating in the parenthesis.");
                         }
                     } else {
                         if (LOG.isTraceEnabled()) {
                             LOG.trace(
-                                    "buildParenthesisCriterion: AND token found. Not changing innerParenthesisConnector because there is NO property/criterion participating in the parenthesis.");
+                                    "buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : AND token found. Not changing innerParenthesisConnector because there is NO property/criterion participating in the parenthesis.");
                         }
                     }
                 } else if (type == QueryTemplateTokenPojo.TokenType.OR) {
@@ -1938,24 +1948,29 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                         innerParenthesisConnector = " "+this.config.getTargetReservedWordOr()+" ";
                         if (LOG.isTraceEnabled()) {
                             LOG.trace(
-                                    "buildParenthesisCriterion: OR token found. Setting innerParenthesisConnector to OR because there is some property/criterion participating in the parenthesis.");
+                                    "buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : OR token found. Setting innerParenthesisConnector to OR because there is some property/criterion participating in the parenthesis.");
                         }
                     } else {
                         if (LOG.isTraceEnabled()) {
                             LOG.trace(
-                                    "buildParenthesisCriterion: OR token found. Not changing innerParenthesisConnector because there is NO property/criterion participating in the parenthesis.");
+                                    "buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : OR token found. Not changing innerParenthesisConnector because there is NO property/criterion participating in the parenthesis.");
                         }
                     }
                 } else if (type == QueryTemplateTokenPojo.TokenType.NO_OPERATOR) {
-                    innerParenthesisConnector = "  ";
-                    if (LOG.isTraceEnabled()) {
-                        LOG.trace(
-                                "buildParenthesisCriterion: NO_OPERATOR token found. Setting innerParenthesisConnector to empty (double space).");
+                    if (!innerParenthesisConnector.contains(this.config.getTargetReservedWordWhere())) {
+                        innerParenthesisConnector = "  ";
+                        if (LOG.isTraceEnabled()) {
+                            LOG.trace("buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : NO_OPERATOR token found. Setting innerParenthesisConnector to empty (double space).");
+                        }
+                    } else {
+                        if (LOG.isTraceEnabled()) {
+                            LOG.trace("buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : NO_OPERATOR token found. Not changing innerParenthesisConnector because it contains WHERE.");
+                        }
                     }
                 } else if (type == QueryTemplateTokenPojo.TokenType.PRINT_ONLY) {
                     printOnlyParenthesis = true;
                     if (LOG.isTraceEnabled()) {
-                        LOG.trace("buildParenthesisCriterion: PRINT_ONLY token found. Setting printOnly to true.");
+                        LOG.trace("buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : PRINT_ONLY token found. Setting printOnly to true.");
                     }
                 } else if (type == QueryTemplateTokenPojo.TokenType.IF) {
                     if (indexOutput.getValue() + 1 >= this.queryTextTokens.size()
@@ -1969,12 +1984,12 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                     }
                     if (LOG.isTraceEnabled()) {
                         LOG.trace(
-                                "buildParenthesisCriterion: IF token found. Forwarding to the next token to process PARTICIPATION_EXPRESSION.");
+                                "buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : IF token found. Forwarding to the next token to process PARTICIPATION_EXPRESSION.");
                     }
                 } else if (type == QueryTemplateTokenPojo.TokenType.OPEN_PARENTHESIS
                         || type == QueryTemplateTokenPojo.TokenType.OPEN_BLOCK) {
                     if (LOG.isTraceEnabled()) {
-                        LOG.trace("buildParenthesisCriterion: " + type
+                        LOG.trace("buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : " + type
                                 + " token found. Recursively processing inner parenthesis/block.");
                     }
                     OutputParam<Boolean> anyParticipationSubParenthesis = new OutputParam<Boolean>(false);
@@ -1986,10 +2001,10 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                     if (LOG.isTraceEnabled()) {
                         if (anyParticipationSubParenthesis.getValue()) {
                             LOG.trace(
-                                    "buildParenthesisCriterion: Inner Parenthesis has participating property/criterion. Setting anyParticipationParenthesisOutput to true and next inner connector to AND (Default).");
+                                    "buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : Inner Parenthesis has participating property/criterion. Setting anyParticipationParenthesisOutput to true and next inner connector to AND (Default).");
                         } else {
                             LOG.trace(
-                                    "buildParenthesisCriterion: Inner Parenthesis criterion has NO participating property/criterion. anyParticipationParenthesisOutput remains "
+                                    "buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : Inner Parenthesis criterion has NO participating property/criterion. anyParticipationParenthesisOutput remains "
                                             + anyParticipationParenthesisOutput);
                         }
                     }
@@ -2037,7 +2052,7 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                     }
                     if (LOG.isTraceEnabled()) {
                         LOG.trace(
-                                "buildParenthesisCriterion: Processed PARTICIPATION_EXPRESSION token. Appended parameter criterion to queryTextMod. Updated indexOutput: "
+                                "buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : Processed PARTICIPATION_EXPRESSION token. Appended parameter criterion to queryTextMod. Updated indexOutput: "
                                         + indexOutput.getValue() + ". participatesOutput: "
                                         + participatesOutput.getValue() + ". anyParticipationParenthesisOutput: " 
                                         + anyParticipationParenthesisOutput.getValue() + ". Next inner connector set to AND (Default) for the next inner property/criterion.");
@@ -2057,19 +2072,19 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                             anyParticipationParenthesisOutput.setValue(false);
                             if (LOG.isTraceEnabled()) {
                                 LOG.trace(
-                                        "buildParenthesisCriterion: printOnly is true. Not prepending currentConnector to queryTextMod. "
+                                        "buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : printOnly is true. Not prepending currentConnector to queryTextMod. "
                                         + "Changing anyParticipationParenthesisOutput to false because the parenthesis is not participating in the query. "
                                         + "currentConnector: '" + currentConnector + "'");
                             }
                         }
                         if (LOG.isTraceEnabled()) {
                             LOG.trace(
-                                    "buildParenthesisCriterion: CLOSE_PARENTHESIS token found. There is some property/criterion participating in the parenthesis. Wrapping queryTextMod with parentheses and prepending currentConnector.");
+                                    "buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : CLOSE_PARENTHESIS token found. There is some property/criterion participating in the parenthesis. Wrapping queryTextMod with parentheses and prepending currentConnector.");
                         }
                     } else {
                         if (LOG.isTraceEnabled()) {
                             LOG.trace(
-                                    "buildParenthesisCriterion: CLOSE_PARENTHESIS token found. There is NO property/criterion participating in the parenthesis. Not wrapping queryTextMod with parentheses.");
+                                    "buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : CLOSE_PARENTHESIS token found. There is NO property/criterion participating in the parenthesis. Not wrapping queryTextMod with parentheses.");
                         }
                     }
                     break;
@@ -2090,19 +2105,19 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                             anyParticipationParenthesisOutput.setValue(false);
                             if (LOG.isTraceEnabled()) {
                                 LOG.trace(
-                                        "buildParenthesisCriterion: printOnly is true. Not prepending currentConnector to queryTextMod. "
+                                        "buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : printOnly is true. Not prepending currentConnector to queryTextMod. "
                                                 + "Changing anyParticipationParenthesisOutput to false because the block is not participating in the query. "
                                                 + "currentConnector: '" + currentConnector + "'");
                             }
                         }
                         if (LOG.isTraceEnabled()) {
                             LOG.trace(
-                                    "buildParenthesisCriterion: CLOSE_BLOCK token found. There is some property/criterion participating in the block. Wrapping queryTextMod with blocks and prepending currentConnector.");
+                                    "buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : CLOSE_BLOCK token found. There is some property/criterion participating in the block. Wrapping queryTextMod with blocks and prepending currentConnector.");
                         }
                     } else {
                         if (LOG.isTraceEnabled()) {
                             LOG.trace(
-                                    "buildParenthesisCriterion: CLOSE_BLOCK token found. There is NO property/criterion participating in the block. Not wrapping queryTextMod with blocks.");
+                                    "buildParenthesisCriterion: openParentesisTokenIndex: " + openParentesisTokenIndex + " : CLOSE_BLOCK token found. There is NO property/criterion participating in the block. Not wrapping queryTextMod with blocks.");
                         }
                     }
                     break;

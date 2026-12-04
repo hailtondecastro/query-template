@@ -901,6 +901,49 @@ public class QueryTemplateTest {
                 }
         );
     }
+    
+    public void innerNoOperatorParentSupressWhereBase(
+            Function<String, String> replacer,
+            Function<
+                QueryTemplateConfig<Query<Object>, Object>,
+                QueryTemplateConfig<Query<Object>, Object>
+            > configChanger) {
+        String query = 
+                "[{] \n" +
+                "SELECT EMPL_NAME \n" +
+                "    FROM EMPLOYEESTB \n" +
+                "    [filters] \n" +
+                "    [where] \n" +
+                "        [no_operator][(] \n" +
+                "            [$eval$ 1 === 2][no_operator][EMPL_ADDRESS IS NOT NULL] \n" +
+                "        [)]" +
+                "        [$eval$ 1 === 1][EMPL_NAME IS NOT NULL] \n" +
+                "        [$eval$ 2 === 2][EMPL_SURNAME IS NOT NULL] \n" +
+                "[}]";
+        query = replacer.apply(query);
+        
+        QueryTemplateConfig<Query<Object>, Object> queryTemplateConfig =
+                QueryTemplateConfig.of(query, new SimpleTypeToken<Query<Object>>(){}.getRawType(), Object.class);
+        queryTemplateConfig.evalRunnerCreator(this.nashornEvalRunnerCreatorCompiled);
+        
+        queryTemplateConfig = configChanger.apply(queryTemplateConfig);
+        
+        QueryTemplate<Query<Object>, Object> qt = QueryTemplate.of(queryTemplateConfig);
+        
+        QueryTemplateState<Query<Object>, Object> state = qt.buildQueryState(new Object());
+        LOG.debug("Result:\n" + state.getQueryString());
+        
+        assertThat(state.getQueryString(), matchesPattern(replacer.apply("(?s).*where\\s*EMPL_NAME IS NOT NULL.*")));
+        assertThat(state.getQueryString(), matchesPattern(replacer.apply("(?s).*and\\s*EMPL_SURNAME IS NOT NULL.*")));
+    }
+    
+    @Test
+    public void whereIntoParenthesis() {
+        this.innerNoOperatorParentSupressWhereBase(
+                Function.identity(), 
+                Function.identity()
+        );
+    }
 
     static class EmpFilter {
         boolean commentsEnabled = false;
