@@ -383,6 +383,14 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                                     
                                     repeatIndex++;
                                 }
+                            } else {
+                                //logs
+                                if (LOG.isDebugEnabled()) {
+                                    LOG.debug("setParamQueryNonRecursive: Property '" + mapperItemCasted.getFilterPrp()
+                                            + "'. The parameter " + this.config.getParameterUsagePrefix()
+                                            + parameterName
+                                            + " is NOT present in query text or the property/parameter does not have a `AssignNamedParameter<Q, P>` callback. Not assigning the parameter value to the query.");
+                                }
                             }
                         } else {
                             Map<Integer, List<AssignedParameterInfo<?>>> assignedParameterInfosByIndex = state
@@ -432,6 +440,14 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                                     }
 
                                     repeatIndex++;
+                                }
+                            } else {
+                                // logs
+                                if (LOG.isDebugEnabled()) {
+                                    LOG.debug("setParamQueryNonRecursive: Property '" + mapperItemCasted.getFilterPrp()
+                                            + "'. The parameter " + this.config.getParameterUsagePrefix()
+                                            + parameterName
+                                            + " is NOT present in query text or the property/parameter does not have a `AssignPositionalParameter<Q, P>` callback. Not assigning the parameter value to the query.");
                                 }
                             }
                         }
@@ -573,7 +589,15 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                                                 (AssignedParameterInfo<Object>) assignedParameterInfo
                                         );
                                 }
-                            }        
+                            } else {
+                                //logs
+                                if (LOG.isDebugEnabled()) {
+                                    LOG.debug("setParamQueryNonRecursive: Property '" + mapperItemCasted.getFilterPrp()
+                                            + "'. The parameter " + this.config.getParameterUsagePrefix()
+                                            + parameterName
+                                            + " is NOT present in query text or the property/parameter does not have a `AssignNamedParameter<Q, P>` callback. Not assigning the parameter value to the query.");
+                                }
+                            }
                         } else {
                             List<AssignedParameterInfo<?>> assignedParameterInfos = state.getPropertyMapperToAssignedParameterInfo().get(mapperItemCasted);
                             if (assignedParameterInfos.size() > 0
@@ -619,6 +643,14 @@ class QueryTemplateDefault<Q, F> implements QueryTemplateInternal<Q, F> {
                                                     )
                                         );
                                     }
+                                }
+                            } else {
+                                // logs
+                                if (LOG.isDebugEnabled()) {
+                                    LOG.debug("setParamQueryNonRecursive: Property '" + mapperItemCasted.getFilterPrp()
+                                            + "'. The parameter " + this.config.getParameterUsagePrefix()
+                                            + parameterName
+                                            + " is NOT present in query text or the property/parameter does not have a `AssignPositionalParameter<Q, P>` callback. Not assigning the parameter value to the query.");
                                 }
                             }
                         }
